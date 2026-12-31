@@ -3,106 +3,92 @@
 #include <LiquidCrystal_I2C.h>
 #include <SPI.h>
 #include <MFRC522.h>
+#include <Keypad.h>
 
 #define LED_BUILTIN_RED 10
 #define LED_BUILTIN_GREEN 9
-#define SS_PIN 53 
-#define RST_PIN 8
-#define PRZYCISK 7 
-#define TRIG_PIN 6
-#define ECHO_PIN 5
+const byte WIERSZE = 4;
+const byte KOLUMNY = 4;
 
-const String MOJA_KARTA = "04 76 39 40";
+const String haslo = "123C";
+const int PROBY = 4;
+String podane_haslo = "";
+int zliczanie = 1; // Zmienna globalna, żeby pamiętała numer próby
 
-bool maszynaWlaczona = false;
+char przyciski[WIERSZE][KOLUMNY] = {
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'}
+};
+
+byte pinyWierszy[WIERSZE] = {22, 23, 24, 25};
+byte pinyKolumn[KOLUMNY]  = {26, 27, 28, 29};
 
 LiquidCrystal_I2C lcd(0x27, 16, 2);
-MFRC522 rfid(SS_PIN, RST_PIN);
-
-void Reset(){
-  maszynaWlaczona = false;
-  lcd.clear();
-  lcd.setCursor(0,0);
-  lcd.print("Przyloz karte");
-  lcd.setCursor(0,1);
-  lcd.print("zeby wlaczyc");
-
-  digitalWrite(LED_BUILTIN_GREEN, LOW);
-  digitalWrite(LED_BUILTIN_RED, LOW);
-
-
-}
+Keypad klawiatura = Keypad(makeKeymap(przyciski), pinyWierszy, pinyKolumn, WIERSZE, KOLUMNY);
 
 void setup() {
   pinMode(LED_BUILTIN_RED, OUTPUT);
   pinMode(LED_BUILTIN_GREEN, OUTPUT);
-  pinMode(PRZYCISK, INPUT_PULLUP);
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT);
-  SPI.begin();
-  rfid.PCD_Init();
   lcd.init();
   lcd.backlight();
-  Serial.begin(115200);
-  lcd.setCursor(0,0);
-  lcd.print("Przyloz karte");
-  lcd.setCursor(0,1);
-  lcd.print("zeby wlaczyc");
+  lcd.setCursor(0, 0);
+  lcd.print("Podaj kod wstepu");
+  lcd.setCursor(0, 1);
+  lcd.print("4 znaki");
 }
 
 void loop() {
-
-  if(digitalRead(PRZYCISK) == LOW){
-    Reset();
-    delay(200); 
-    return;
-
-  }
-
-  if (maszynaWlaczona) {
-    digitalWrite(TRIG_PIN, LOW);
-    delayMicroseconds(2);
-    digitalWrite(TRIG_PIN, HIGH);
-    delayMicroseconds(10);
-    digitalWrite(TRIG_PIN, LOW);
-
-    long czas = pulseIn(ECHO_PIN, HIGH);
-    float odleglosc = czas * 0.034 / 2;
-
-    lcd.setCursor(0, 0);
-    lcd.print("Odleglosc:      "); 
-    lcd.setCursor(0, 1);
-    lcd.print(odleglosc, 1);        
-    lcd.print(" cm        ");       
-
-    delay(250); 
+  if (zliczanie > PROBY) {
     return;
   }
 
-  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
-    return;
-  }
-  String odczytaneUID = "";
-  for (byte i = 0; i < rfid.uid.size; i++) {
-    odczytaneUID += String(rfid.uid.uidByte[i] < 0x10 ? " 0" : " ");
-    odczytaneUID += String(rfid.uid.uidByte[i], HEX);
-  }
+  char klawisz = klawiatura.getKey();
 
-  odczytaneUID.toUpperCase();
-  odczytaneUID.trim();  
-
-
-  if (odczytaneUID == MOJA_KARTA) {
-      maszynaWlaczona = true;
-      digitalWrite(LED_BUILTIN_GREEN, HIGH);
-      digitalWrite(LED_BUILTIN_RED, LOW);
-      lcd.clear();
-    } else {
-      digitalWrite(LED_BUILTIN_GREEN, LOW);
-      digitalWrite(LED_BUILTIN_RED, HIGH);
+  if (klawisz) {
+    if (podane_haslo.length() == 0) {
       lcd.clear();
       lcd.setCursor(0, 0);
-      lcd.print("MASZYNA OFF");
+      lcd.print("Proba ");
+      lcd.print(zliczanie);
     }
-    rfid.PICC_HaltA();
+
+    podane_haslo += klawisz;
+    lcd.setCursor(podane_haslo.length() - 1, 1);
+    lcd.print(klawisz);
+
+    if (podane_haslo.length() == 4) {
+      delay(300);
+
+      if (podane_haslo == haslo) {
+        digitalWrite(LED_BUILTIN_GREEN, HIGH);
+        digitalWrite(LED_BUILTIN_RED, LOW);
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Dostep przyznany");
+        zliczanie = PROBY + 1; 
+      } else {
+        digitalWrite(LED_BUILTIN_GREEN, LOW);
+        digitalWrite(LED_BUILTIN_RED, HIGH);
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Zle haslo!");
+        delay(1000);
+        podane_haslo = "";
+        zliczanie++;
+
+        if (zliczanie <= PROBY) {
+          lcd.clear();
+          lcd.setCursor(0, 0);
+          lcd.print("Proba ");
+          lcd.print(zliczanie);
+        } else {
+          lcd.clear();
+          lcd.setCursor(0, 0);
+          lcd.print("Zablokowane!");
+        }
+      }
+    }
+  }
 }
